@@ -10,40 +10,75 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Checkout
+      - name: Checkout VLDST
         uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake
+          sudo apt-get install -y build-essential cmake git
+
+      - name: Download Pawn 3.10.10
+        run: |
+          git clone --depth 1 --branch master \
+            https://github.com/compuphase/pawn.git /tmp/pawn
+
+          echo "Pawn repository:"
+          find /tmp/pawn -maxdepth 3 -type f \
+            \( -name "CMakeLists.txt" -o -name "pawncc.c" \) \
+            | sort | head -50
 
       - name: Build Pawn compiler
         run: |
-          git clone --depth 1 https://github.com/compuphase/pawn.git /tmp/pawn
+          if [ -f /tmp/pawn/source/compiler/CMakeLists.txt ]; then
+            cmake -S /tmp/pawn/source/compiler \
+              -B /tmp/pawn/build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+              -DBUILD_TESTING=OFF
 
-          cmake -S /tmp/pawn/source/compiler \
-            -B /tmp/pawn/build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DBUILD_TESTING=OFF
+            cmake --build /tmp/pawn/build --target pawncc -j2
 
-          cmake --build /tmp/pawn/build --target pawncc -j2
+          elif [ -f /tmp/pawn/CMakeLists.txt ]; then
+            cmake -S /tmp/pawn \
+              -B /tmp/pawn/build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+              -DBUILD_TESTING=OFF
 
-          /tmp/pawn/build/pawncc --version
+            cmake --build /tmp/pawn/build --target pawncc -j2
+
+          else
+            echo "ERROR: Pawn CMakeLists.txt not found"
+            find /tmp/pawn -maxdepth 4 -type f | sort | head -200
+            exit 1
+          fi
+
+      - name: Find pawncc
+        run: |
+          PAWNCC=$(find /tmp/pawn/build -type f -name pawncc -perm -111 | head -1)
+
+          if [ -z "$PAWNCC" ]; then
+            echo "ERROR: pawncc not found"
+            find /tmp/pawn/build -type f | sort
+            exit 1
+          fi
+
+          echo "PAWNCC=$PAWNCC" >> "$GITHUB_ENV"
+          "$PAWNCC" --version || true
 
       - name: Check Pawn sources
         run: |
           test -f gamemodes/vldst.pwn
-          test -d include
           test -f include/a_samp.inc
+          test -f include/a_mysql.inc
           echo "Pawn sources OK"
 
       - name: Compile VLDST
         run: |
           mkdir -p gamemodes/build
 
-          /tmp/pawn/build/pawncc \
+          "$PAWNCC" \
             gamemodes/vldst.pwn \
             -iinclude \
             -d2 \
