@@ -1,0 +1,43 @@
+name: Build VLDST
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake
+
+      - name: Build Pawn compiler
+        run: |
+          git clone --depth 1 https://github.com/compuphase/pawn.git /tmp/pawn
+          cmake -S /tmp/pawn/source/compiler \
+            -B /tmp/pawn/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/pawn/build --target pawncc -j2
+
+      - name: Compile VLDST
+        run: |
+          mkdir -p gamemodes/build
+          /tmp/pawn/build/pawncc \
+            gamemodes/vldst.pwn \
+            -iinclude \
+            -ogamemodes/build/vldst.amx
+
+      - name: Upload AMX
+        uses: actions/upload-artifact@v4
+        with:
+          name: VLDST-AMX
+          path: gamemodes/build/vldst.amx
